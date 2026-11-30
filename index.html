@@ -18,6 +18,7 @@
 <script>try{if(localStorage.getItem('sb-ealxfgjuiwoewwxxyppu-auth-token'))document.documentElement.classList.add("has-session")}catch(e){}</script>
 <script>try{var t=localStorage.getItem("samudbaan-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var p=localStorage.getItem("samudbaan-palette");if(p&&p!=="forest")document.documentElement.dataset.palette=p;}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="nm-login.css">
 <style>
 .list-edit .li.li-bill .li-meta{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:2px 0 6px 0}
 .li-meta label{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--muted)}
@@ -51,7 +52,7 @@
 
 <!-- ============ AUTH ============ -->
 <div id="viewAuth" class="gate hidden">
-  <div class="brandmark">
+  <div class="brandmark nm-brand">
     <div class="logo" aria-hidden="true"></div>
     <div><h1>สมุดบ้าน</h1><p>รายรับ รายจ่าย เงินเดือน และ OT ของทั้งบ้านในที่เดียว</p></div>
   </div>
@@ -72,7 +73,7 @@
     <button id="btnAuth" class="btn btn-primary btn-block" type="submit">เข้าสู่ระบบ</button>
     <div id="authForgotWrap" style="text-align:center;margin-top:12px"><button id="btnForgot" class="linkbtn" type="button">ลืมรหัสผ่าน?</button></div>
   </form>
-  <p style="text-align:center;margin-top:14px"><button id="btnAuthToggle" class="linkbtn" type="button">ยังไม่มีบัญชี? สมัครใช้งาน</button></p>
+  <p class="nm-hide" style="text-align:center;margin-top:14px"><button id="btnAuthToggle" class="linkbtn" type="button">ยังไม่มีบัญชี? สมัครใช้งาน</button></p>
 </div>
 
 <!-- ============ ยังไม่มีสิทธิ์ (ส่วนขยายใน DarkChat) ============ -->
@@ -1674,5 +1675,16 @@
 
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="nm-login.js"></script>
+<script>
+  NMLogin({
+    root: document.getElementById('viewAuth'),
+    card: document.getElementById('formAuth'),
+    mode: function () { return /^มีบัญชีแล้ว/.test(document.getElementById('btnAuthToggle').textContent) ? 'signup' : 'login'; },
+    toSignup: function () { document.getElementById('btnAuthToggle').click(); },
+    toLogin: function () { document.getElementById('btnAuthToggle').click(); },
+    titles: { login: ['ยินดีต้อนรับ', 'เข้าสู่ระบบสมุดบ้าน'], signup: ['สร้างบัญชี', 'บัญชีเดียวกับ DarkChat ใช้ได้ทุกแอป'] }
+  });
+</script>
 </body>
 </html>
