@@ -691,11 +691,11 @@ async function avatarDataUrl(file) { // ครอปสี่เหลี่ย�
   c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
   return c.toDataURL("image/jpeg", 0.82);
 }
-async function slipBlob(file) { // ย่อด้านยาวไม่เกิน 1800px ให้ตัวหนังสือบนสลิปยังอ่านออก
-  const img = await loadImage(file), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+async function slipBlob(file) { // ย่อด้านยาวไม่เกิน 1600px (ตัวหนังสือบนสลิปยังอ่านออก ไฟล์ราว 150–300 KB)
+  const img = await loadImage(file), k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
-  const main = await new Promise(r => c.toBlob(r, "image/jpeg", 0.82));
+  const main = await new Promise(r => c.toBlob(r, "image/jpeg", 0.78));
   try { // รูปย่อเล็ก ๆ ไว้แสดงในรายการ (ด้านยาว 240px) เปิดดูค่อยโหลดรูปเต็ม
     const t = 240 / Math.max(c.width, c.height), tc = document.createElement("canvas");
     tc.width = Math.max(1, Math.round(c.width * Math.min(1, t))); tc.height = Math.max(1, Math.round(c.height * Math.min(1, t)));
@@ -2785,15 +2785,28 @@ $("actDelSlip").onclick = async () => {
 };
 $("btnViewSlip").onclick = () => openSlip(state.salPay.slipPath, state.salMember, monthStart(state.anchor));
 async function openSlip(path, mid, M = monthStart(state.anchor)) { return openSlipPath(path, `สลิป ${memberName(mid)} · ${monthLabel(M)}`); }
+// ลิงก์รูปเก็บไว้ใช้ซ้ำ 50 นาที (ไม่ต้องขอใหม่ทุกครั้ง) · ขอหลายรูปทีเดียว
+async function slipUrlsCached(paths) {
+  const now = Date.now(), need = [...new Set(paths)].filter(p => !(SLIP_URLS.get(p)?.exp > now));
+  if (need.length) { try { Object.entries(await api.slipUrls(need)).forEach(([p, u]) => SLIP_URLS.set(p, { url: u, exp: now + 50 * 60e3 })); } catch (e) { console.warn(e); } }
+  const out = {}; paths.forEach(p => { const u = SLIP_URLS.get(p)?.url; if (u) out[p] = u; }); return out;
+}
 async function openSlipPath(path, title, directUrl) {
   $("slipTitle").textContent = title || "สลิป";
-  $("slipImg").classList.add("hidden"); $("slipLoading").classList.remove("hidden"); $("slipLoading").textContent = "กำลังโหลดรูป…";
+  const img = $("slipImg");
+  img.classList.add("hidden"); img.classList.remove("slip-blur"); $("slipLoading").classList.remove("hidden"); $("slipLoading").textContent = "กำลังโหลดรูป…";
   $("slipOpen").classList.add("hidden");
   openSheet("sheetSlip");
   try {
-    const url = directUrl || await api.slipUrl(path);
-    $("slipImg").onload = () => { $("slipLoading").classList.add("hidden"); $("slipImg").classList.remove("hidden"); };
-    $("slipImg").src = url;
+    const tp = !directUrl && thumbPathOf(path), U = directUrl ? { [path]: directUrl } : await slipUrlsCached(tp ? [path, tp] : [path]);
+    const url = U[path]; if (!url) throw new Error("ไม่พบไฟล์");
+    const token = (img._tok = (img._tok || 0) + 1);
+    // แสดงรูปย่อก่อน (เล็ก โหลดไว) แล้วสลับเป็นรูปเต็มเมื่อโหลดเสร็จ
+    if (tp && U[tp]) { const t = new Image(); t.onload = () => { if (img._tok === token && img.classList.contains("hidden")) { img.src = U[tp]; img.classList.add("slip-blur"); img.classList.remove("hidden"); $("slipLoading").textContent = "กำลังโหลดรูปเต็ม…"; } }; t.src = U[tp]; }
+    const full = new Image();
+    full.onload = () => { if (img._tok !== token) return; img.src = url; img.classList.remove("hidden", "slip-blur"); $("slipLoading").classList.add("hidden"); };
+    full.onerror = () => { if (img._tok === token) $("slipLoading").textContent = "เปิดรูปไม่ได้"; };
+    full.src = url;
     $("slipOpen").href = url; $("slipOpen").classList.toggle("hidden", /^(data|blob):/.test(url));
   } catch (err) { $("slipLoading").textContent = "เปิดรูปไม่ได้: " + friendlyError(err); }
 }
@@ -3538,13 +3551,23 @@ function paintDueSlips() {
       <button type="button" class="ds-del" data-ds-del="${i}" aria-label="ลบสลิปนี้">✕</button></div>`).join("")
     : `<div class="empty" style="padding:18px 8px">ยังไม่มีสลิปของเดือนนี้</div>`;
   $("dsErr").textContent = "";
-  fs.forEach(async (f, i) => {
-    const a = box.querySelector(`[data-ds="${i}"]`); if (!a) return;
-    try { const url = await api.slipUrl(f.path); a.href = url;
-      if (docIsImg(f)) a.innerHTML = `<img src="${esc(url)}" alt="${esc(f.name)}" loading="lazy">`; else a.setAttribute("download", f.name);
-    } catch (err) { a.innerHTML = `<span class="muted">เปิดไฟล์ไม่ได้: ${esc(f.name)}</span>`; }
-  });
+  // รูป: ขอลิงก์รูปย่อทุกใบในครั้งเดียว แตะแล้วค่อยเปิดรูปเต็ม · ไฟล์อื่น: ลิงก์ดาวน์โหลด
+  const imgs = fs.map((f, i) => [f, i]).filter(([f]) => docIsImg(f)), others = fs.map((f, i) => [f, i]).filter(([f]) => !docIsImg(f));
+  (async () => {
+    const want = imgs.flatMap(([f]) => [thumbPathOf(f.path), f.path].filter(Boolean)), U = await slipUrlsCached(want);
+    imgs.forEach(([f, i]) => { const a = box.querySelector(`[data-ds="${i}"]`); if (!a) return;
+      const t = thumbPathOf(f.path), u = (t && U[t]) || U[f.path];
+      if (!u) { a.innerHTML = `<span class="muted">เปิดไฟล์ไม่ได้: ${esc(f.name)}</span>`; return; }
+      a.removeAttribute("target"); a.href = "#"; a.dataset.dsOpen = f.path; a.dataset.dsName = f.name || "สลิป";
+      a.innerHTML = `<img src="${esc(u)}" alt="${esc(f.name)}" loading="lazy">`;
+      if (u !== U[f.path]) a.querySelector("img").onerror = function () { this.onerror = null; if (U[f.path]) this.src = U[f.path]; };
+    });
+    for (const [f, i] of others) { const a = box.querySelector(`[data-ds="${i}"]`); if (!a) continue;
+      try { a.href = (await slipUrlsCached([f.path]))[f.path] || (await api.slipUrl(f.path)); a.setAttribute("download", f.name); }
+      catch (err) { a.innerHTML = `<span class="muted">เปิดไฟล์ไม่ได้: ${esc(f.name)}</span>`; } }
+  })();
 }
+$("dsFiles").addEventListener("click", (e) => { const a = e.target.closest("[data-ds-open]"); if (!a) return; e.preventDefault(); openSlipPath(a.dataset.dsOpen, a.dataset.dsName); });
 $("dsAdd").onclick = () => { if (!DS.busy) $("dsInput").click(); };
 $("dsInput").onchange = async () => {
   const files = [...$("dsInput").files]; $("dsInput").value = ""; if (!files.length || DS.busy) return;
