@@ -3723,6 +3723,12 @@ const BIO = {
   },
   errText(e) { const n = e?.name || ""; return n === "NotAllowedError" ? "ยกเลิก หรือหมดเวลา" : n === "InvalidStateError" ? "เครื่องนี้ตั้งไว้แล้ว" : n === "SecurityError" ? "ต้องเปิดผ่าน https" : (e?.message || "ใช้ไม่ได้บนเครื่องนี้"); }
 };
+const BIO_SVG = {
+  face: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10V7.5A3.5 3.5 0 0 1 7.5 4H10M22 4h2.5A3.5 3.5 0 0 1 28 7.5V10M28 22v2.5a3.5 3.5 0 0 1-3.5 3.5H22M10 28H7.5A3.5 3.5 0 0 1 4 24.5V22"/><path d="M11 12.5v2M21 12.5v2"/><path d="M16 12.5v5.5h-1.5"/><path d="M12 21.5c2.3 1.9 5.7 1.9 8 0"/></svg>',
+  finger: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8.5 9.5A10 10 0 0 1 26 16v1"/><path d="M6 14a10 10 0 0 0-.5 3"/><path d="M11 13a6 6 0 0 1 11 3.5v2.5"/><path d="M10 17v1a14 14 0 0 0 1.5 6.5"/><path d="M16 16.5v2.5a10 10 0 0 0 2.5 6.5"/><path d="M14.5 27a14 14 0 0 1-2-7.5V17a3.5 3.5 0 0 1 7 0v2"/><path d="M22 23.5a18 18 0 0 0 .5-3"/></svg>',
+  del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H9l-6 7 6 7h12a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 21 5z"/><path d="M17 9.5l-5 5M12 9.5l5 5"/></svg>'
+};
+const bioIsApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent || "");
 const bioId = (uid) => pinLS.get(pinK(uid, "bio"));
 async function bioTry(auto) {
   const uid = state.user?.id, id = uid && bioId(uid); if (!id || PIN.mode !== "unlock" || PIN.bioBusy) return;
@@ -3745,8 +3751,8 @@ function pinShow(mode, onDone) {
   $("pinLock").classList.remove("hidden");
   document.activeElement?.blur?.();
   const bio = mode === "unlock" && !!bioId(state.user?.id);
-  $("pinBio").classList.toggle("hidden", !bio);
-  if (bio) { $("pinBio").textContent = `🙂 ใช้ ${BIO.label()}`; setTimeout(() => bioTry(true), 250); }   // ลองสแกนให้เลย ถ้าเครื่องไม่ยอม (ต้องแตะก่อน) ให้กดปุ่มเอง
+  $("pinBio").classList.toggle("off", !bio); $("pinBio").tabIndex = bio ? 0 : -1;
+  if (bio) { $("pinBio").innerHTML = bioIsApple() ? BIO_SVG.face : BIO_SVG.finger; $("pinBio").setAttribute("aria-label", `ปลดล็อกด้วย ${BIO.label()}`); setTimeout(() => bioTry(true), 250); }   // ลองสแกนให้เลย ถ้าเครื่องไม่ยอม (ต้องแตะก่อน) ให้กดปุ่มเอง
 }
 function pinTexts() {
   const T = { create: ["ตั้ง PIN 6 หลัก", "ใช้ปลดล็อกสมุดบ้านทุกครั้งที่เปิดแอป"], confirm: ["ยืนยัน PIN อีกครั้ง", "ใส่ PIN เดิมอีกครั้ง"],
