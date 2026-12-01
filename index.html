@@ -750,6 +750,8 @@
     <div class="card set-block">
       <div class="perm-row"><div><b>ล็อกแอปด้วย PIN</b><small>ใส่ PIN 6 หลักทุกครั้งที่เปิดแอป (ปิดได้ แต่ต้องใส่ PIN เดิมก่อน)</small></div>
         <button type="button" class="switch brand" role="switch" aria-checked="true" aria-label="ล็อกแอปด้วย PIN" id="setPinOn"></button></div>
+      <div class="perm-row hidden" id="setBioRow"><div><b id="setBioName">ปลดล็อกด้วย Face ID</b><small>เปิดแอปแล้วสแกนหน้า/นิ้วแทนการใส่ PIN · ตั้งแยกแต่ละเครื่อง · สแกนไม่ผ่านยังใส่ PIN ได้ · แอปไม่เก็บข้อมูลใบหน้า</small></div>
+        <button type="button" class="switch brand" role="switch" aria-checked="false" aria-label="ปลดล็อกด้วยการสแกนหน้าหรือนิ้ว" id="setBioOn"></button></div>
       <div class="perm-row"><div><b>ล็อกอัตโนมัติเมื่อไม่ได้ใช้งาน</b><small>กลับไปหน้าใส่ PIN เมื่อไม่ได้แตะหรือพิมพ์ตามเวลานี้ หรือสลับไปแอปอื่นนานกว่านี้</small></div>
         <select id="setPinIdle" class="input pin-idle" aria-label="เวลาล็อกอัตโนมัติ">
           <option value="30">30 วินาที</option><option value="60">1 นาที</option><option value="120">2 นาที</option><option value="300">5 นาที</option><option value="0">ไม่ล็อก</option>
@@ -1183,6 +1185,7 @@
       <button type="button" class="blank" tabindex="-1" aria-hidden="true"></button><button type="button" data-pin="0">0</button>
       <button type="button" class="del" data-pin="del" aria-label="ลบ">⌫</button>
     </div>
+    <button type="button" class="btn btn-soft pin-bio hidden" id="pinBio">🙂 ใช้ Face ID</button>
     <div class="pin-links">
       <button type="button" class="linkbtn" id="pinAlt"></button>
       <button type="button" class="linkbtn danger-link" id="pinOut">ออกจากระบบ</button>

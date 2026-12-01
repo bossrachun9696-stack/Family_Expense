@@ -890,3 +890,5 @@ body.sheet-open{overflow:hidden}
 .wf-sub .due-slip{font-size:12px;padding:3px 9px}
 
 #slipImg.slip-blur{filter:blur(6px);transform:scale(1.01);transition:filter .2s}
+
+.pin-bio{display:block;margin:14px auto 0;min-width:200px}

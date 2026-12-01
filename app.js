@@ -3688,7 +3688,52 @@ async function pinSave(uid, pin) {
   pinLS.set(pinK(uid, "hash"), await pinHash(uid, pin, salt));
 }
 async function pinCheck(uid, pin) { return (await pinHash(uid, pin, pinLS.get(pinK(uid, "salt")) || "")) === pinLS.get(pinK(uid, "hash")); }
-function pinClear(uid) { ["hash", "salt"].forEach(k => pinLS.del(pinK(uid, k))); }
+function pinClear(uid) { ["hash", "salt", "bio"].forEach(k => pinLS.del(pinK(uid, k))); }
+
+// ปลดล็อกด้วย Face ID / Touch ID / สแกนนิ้ว (WebAuthn แบบในเครื่อง) · ไม่เก็บข้อมูลใบหน้า เครื่องตรวจเองแล้วบอกแค่ผ่าน/ไม่ผ่าน
+const BIO = {
+  _ok: null,
+  async supported() {
+    if (this._ok !== null) return this._ok;
+    try { this._ok = !!(window.isSecureContext && window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
+    catch (e) { this._ok = false; }
+    return this._ok;
+  },
+  label() { const ua = navigator.userAgent || ""; return /iPhone|iPad|iPod|Macintosh/.test(ua) ? (/iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1) ? "Face ID / Touch ID" : "Touch ID") : "สแกนนิ้ว / ใบหน้า"; },
+  b64(buf) { let s = ""; new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
+  unb64(s) { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+  rnd(n) { return crypto.getRandomValues(new Uint8Array(n)); },
+  async enroll(app, uid, name) {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: this.rnd(32), rp: { name: name },
+      user: { id: new TextEncoder().encode(`${app}:${uid}`).slice(0, 64), name: name, displayName: name },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+      timeout: 60000, attestation: "none" } });
+    if (!cred) throw new Error("ยกเลิก");
+    return this.b64(cred.rawId);
+  },
+  async verify(id) {
+    const a = await navigator.credentials.get({ publicKey: {
+      challenge: this.rnd(32), allowCredentials: [{ type: "public-key", id: this.unb64(id), transports: ["internal", "hybrid"] }],
+      userVerification: "required", timeout: 60000 } });
+    if (!a) return false;
+    const ad = new Uint8Array(a.response.authenticatorData);
+    return ad.length > 32 && !!(ad[32] & 0x04);   // UV = ยืนยันตัวตนด้วยใบหน้า/นิ้ว/รหัสเครื่องแล้ว
+  },
+  errText(e) { const n = e?.name || ""; return n === "NotAllowedError" ? "ยกเลิก หรือหมดเวลา" : n === "InvalidStateError" ? "เครื่องนี้ตั้งไว้แล้ว" : n === "SecurityError" ? "ต้องเปิดผ่าน https" : (e?.message || "ใช้ไม่ได้บนเครื่องนี้"); }
+};
+const bioId = (uid) => pinLS.get(pinK(uid, "bio"));
+async function bioTry(auto) {
+  const uid = state.user?.id, id = uid && bioId(uid); if (!id || PIN.mode !== "unlock" || PIN.bioBusy) return;
+  PIN.bioBusy = true; $("pinErr").textContent = "";
+  try {
+    if (await BIO.verify(id)) { if (PIN.mode !== "unlock") return; PIN.tries = 0; const cb = PIN.onDone; pinHide(); cb?.(); return; }
+    $("pinErr").textContent = "สแกนไม่ผ่าน ใส่ PIN แทนได้";
+  } catch (e) { if (!auto) $("pinErr").textContent = `${BIO.label()}: ${BIO.errText(e)} · ใส่ PIN แทนได้`; }
+  finally { PIN.bioBusy = false; }
+}
+$("pinBio").onclick = () => bioTry(false);
 
 function pinShow(mode, onDone) {
   PIN.mode = mode; PIN.buf = ""; PIN.first = ""; PIN.onDone = onDone || null;
@@ -3699,6 +3744,9 @@ function pinShow(mode, onDone) {
   pinTexts();
   $("pinLock").classList.remove("hidden");
   document.activeElement?.blur?.();
+  const bio = mode === "unlock" && !!bioId(state.user?.id);
+  $("pinBio").classList.toggle("hidden", !bio);
+  if (bio) { $("pinBio").textContent = `🙂 ใช้ ${BIO.label()}`; setTimeout(() => bioTry(true), 250); }   // ลองสแกนให้เลย ถ้าเครื่องไม่ยอม (ต้องแตะก่อน) ให้กดปุ่มเอง
 }
 function pinTexts() {
   const T = { create: ["ตั้ง PIN 6 หลัก", "ใช้ปลดล็อกสมุดบ้านทุกครั้งที่เปิดแอป"], confirm: ["ยืนยัน PIN อีกครั้ง", "ใส่ PIN เดิมอีกครั้ง"],
@@ -3779,7 +3827,22 @@ function pinPaintSettings() {
   $("setPinOn").setAttribute("aria-checked", String(on));
   $("setPinIdle").value = String(pinIdle(uid));
   $("setPinIdle").disabled = !on; $("btnPinChange").disabled = !on; $("btnPinLockNow").disabled = !on;
+  BIO.supported().then(ok => {
+    $("setBioRow").classList.toggle("hidden", !ok || !on);
+    $("setBioName").textContent = `ปลดล็อกด้วย ${BIO.label()}`;
+    $("setBioOn").setAttribute("aria-checked", String(!!bioId(uid)));
+  });
 }
+$("setBioOn").onclick = async () => {
+  const uid = state.user.id;
+  if (bioId(uid)) { pinLS.del(pinK(uid, "bio")); toast(`ปิด ${BIO.label()} แล้ว · ใช้ PIN อย่างเดียว`); return pinPaintSettings(); }
+  try {
+    const me = state.members?.find(m => m.user_id === uid);
+    const id = await BIO.enroll("samudbaan", uid, `สมุดบ้าน · ${me?.display_name || state.user.email || "ฉัน"}`);
+    pinLS.set(pinK(uid, "bio"), id); toast(`เปิดปลดล็อกด้วย ${BIO.label()} แล้ว`);
+  } catch (e) { toast(`เปิด ${BIO.label()} ไม่ได้: ${BIO.errText(e)}`); }
+  pinPaintSettings();
+};
 $("setPinOn").onclick = () => {
   const uid = state.user.id, on = pinOn(uid) && pinHas(uid);
   if (on) pinShow("verify", () => { pinLS.set(pinK(uid, "on"), "0"); pinClear(uid); toast("ปิดการล็อกด้วย PIN แล้ว"); pinPaintSettings(); });
