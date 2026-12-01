@@ -18,7 +18,6 @@
 <script>try{if(localStorage.getItem('sb-ealxfgjuiwoewwxxyppu-auth-token'))document.documentElement.classList.add("has-session")}catch(e){}</script>
 <script>try{var t=localStorage.getItem("samudbaan-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;var p=localStorage.getItem("samudbaan-palette");if(p&&p!=="forest")document.documentElement.dataset.palette=p;}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="nm-login.css">
 <style>
 .list-edit .li.li-bill .li-meta{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:2px 0 6px 0}
 .li-meta label{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--muted)}
@@ -52,7 +51,7 @@
 
 <!-- ============ AUTH ============ -->
 <div id="viewAuth" class="gate hidden">
-  <div class="brandmark nm-brand">
+  <div class="brandmark">
     <div class="logo" aria-hidden="true"></div>
     <div><h1>สมุดบ้าน</h1><p>รายรับ รายจ่าย เงินเดือน และ OT ของทั้งบ้านในที่เดียว</p></div>
   </div>
@@ -73,7 +72,7 @@
     <button id="btnAuth" class="btn btn-primary btn-block" type="submit">เข้าสู่ระบบ</button>
     <div id="authForgotWrap" style="text-align:center;margin-top:12px"><button id="btnForgot" class="linkbtn" type="button">ลืมรหัสผ่าน?</button></div>
   </form>
-  <p class="nm-hide" style="text-align:center;margin-top:14px"><button id="btnAuthToggle" class="linkbtn" type="button">ยังไม่มีบัญชี? สมัครใช้งาน</button></p>
+  <p style="text-align:center;margin-top:14px"><button id="btnAuthToggle" class="linkbtn" type="button">ยังไม่มีบัญชี? สมัครใช้งาน</button></p>
 </div>
 
 <!-- ============ ยังไม่มีสิทธิ์ (ส่วนขยายใน DarkChat) ============ -->
@@ -1075,6 +1074,10 @@
   <div class="sheet sheet-all">
     <div class="all-head"><h2 id="allSheetTitle">ทุกรายการ</h2><small id="allPeriod" class="muted"></small>
       <button type="button" class="eye-btn" data-close aria-label="ปิด" style="position:static;margin-left:auto">✕</button></div>
+    <div class="all-per">
+      <div class="seg seg3" role="group" aria-label="ช่วงเวลา"><button type="button" data-all-per="month">เดือน</button><button type="button" data-all-per="year">ปี</button><button type="button" data-all-per="all">ทั้งหมด</button></div>
+      <div class="all-per-nav" id="allPerNav"><button type="button" class="eye-btn" data-all-shift="-1" aria-label="ก่อนหน้า">‹</button><b id="allPerLabel"></b><button type="button" class="eye-btn" data-all-shift="1" aria-label="ถัดไป">›</button></div>
+    </div>
     <div id="allTabs" class="all-tabs" role="group" aria-label="หมวด"></div>
     <div id="allWho" class="all-tabs all-who" role="group" aria-label="กรองตามคน"></div>
     <div class="all-search"><input id="allSearch" type="search" placeholder="🔍 ค้นหาโน้ตหรือหมวด เช่น ค่ากินลูก" aria-label="ค้นหาตามโน้ต" autocomplete="off"></div>
@@ -1302,6 +1305,7 @@
       <label class="btn btn-ghost btn-sm" for="mnSlip" id="mnSlipLbl">📷 แนบสลิป (ถ้ามี)</label>
       <input id="mnSlip" type="file" accept="image/*" hidden>
     </div>
+    <div id="mnSlipPv" class="slip-pv hidden"></div>
     <div id="mnErr" class="err" role="alert"></div>
     <div class="actions">
       <button type="button" class="btn btn-ghost" data-close>ยกเลิก</button>
@@ -1675,16 +1679,5 @@
 
 <script src="config.js"></script>
 <script src="app.js"></script>
-<script src="nm-login.js"></script>
-<script>
-  NMLogin({
-    root: document.getElementById('viewAuth'),
-    card: document.getElementById('formAuth'),
-    mode: function () { return /^มีบัญชีแล้ว/.test(document.getElementById('btnAuthToggle').textContent) ? 'signup' : 'login'; },
-    toSignup: function () { document.getElementById('btnAuthToggle').click(); },
-    toLogin: function () { document.getElementById('btnAuthToggle').click(); },
-    titles: { login: ['ยินดีต้อนรับ', 'เข้าสู่ระบบสมุดบ้าน'], signup: ['สร้างบัญชี', 'บัญชีเดียวกับ DarkChat ใช้ได้ทุกแอป'] }
-  });
-</script>
 </body>
 </html>

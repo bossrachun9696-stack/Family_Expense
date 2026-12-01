@@ -278,7 +278,7 @@ function makeSupabaseApi() {
     async loadAll(fid) {
       const missing = [];
       const opt = (p, name) => p.catch(e => { missing.push(name); console.warn(e); return []; });
-      const [txs, days, settings, bills, actual, debts, budgets, pspends, recurring, goals, contribs, catbud, accounts, moves, paccts, pmoves, bpays, cdays, cspends, dues, checks, docs, bizJobs, bizItems, txCats, cycles, liabs, lmoves] = await Promise.all([
+      const [txs, days, settings, bills, actual, debts, budgets, pspends, recurring, goals, contribs, catbud, accounts, moves, paccts, pmoves, bpays, cdays, cspends, dues, checks, docs, bizJobs, bizItems, txCats, cycles, liabs, lmoves, wslips] = await Promise.all([
         fetchAll("transactions", fid, "tx_date"),
         opt(fetchAll("work_days", fid, "work_date"), "work_days"),
         opt(fetchAll("member_pay_settings", fid, "effective_month"), "member_pay_settings"),
@@ -306,9 +306,10 @@ function makeSupabaseApi() {
         opt(fetchAll("sb_tx_cats", fid, "created_at"), "sb_tx_cats"),
         opt(fetchAll("sb_pay_cycles", fid, "cycle_month"), "sb_pay_cycles"),
         opt(fetchAll("sb_liabilities", fid, "start_date"), "sb_liabilities"),
-        opt(fetchAll("sb_liability_moves", fid, "move_date"), "sb_liability_moves")
+        opt(fetchAll("sb_liability_moves", fid, "move_date"), "sb_liability_moves"),
+        opt(fetchAll("sb_bill_slips", fid, "cycle_month"), "sb_bill_slips")
       ]);
-      return { txs, days, settings, bills, actual, debts, budgets, pspends, recurring, goals, contribs, catbud, accounts, moves, paccts, pmoves, bpays, cdays, cspends, dues, checks, docs, bizJobs, bizItems, txCats, cycles, liabs, lmoves, missing };
+      return { txs, days, settings, bills, actual, debts, budgets, pspends, recurring, goals, contribs, catbud, accounts, moves, paccts, pmoves, bpays, cdays, cspends, dues, checks, docs, bizJobs, bizItems, txCats, cycles, liabs, lmoves, wslips, missing };
     },
     async addTx(tx) { return must(await sb.from("transactions").insert(tx).select().single()); },
     async addDebt(row) { return must(await sb.from("debts").insert(row).select().single()); },
@@ -369,6 +370,13 @@ function makeSupabaseApi() {
     async saveDues(row) { return must(await sb.from("due_lists").upsert({ ...row, updated_by: state.user.id, updated_at: new Date().toISOString() }, { onConflict: "family_id,effective_month" }).select().single()); },
     async checkBill(row) { must(await sb.from("bill_checks").upsert({ ...row, paid_by: state.user.id }, { onConflict: "family_id,cycle_month,item_key" })); },
     async uncheckBill(fid, month, key) { must(await sb.from("bill_checks").delete().eq("family_id", fid).eq("cycle_month", month).eq("item_key", key)); },
+    async saveWfSlips(fid, month, key, name, slips) {
+      const r = slips.length
+        ? await sb.from("sb_bill_slips").upsert({ family_id: fid, cycle_month: month, item_key: key, item_name: String(name || "").slice(0, 80), slips, updated_by: state.user.id, updated_at: new Date().toISOString() }, { onConflict: "family_id,cycle_month,item_key" })
+        : await sb.from("sb_bill_slips").delete().eq("family_id", fid).eq("cycle_month", month).eq("item_key", key);
+      if (r.error && /sb_bill_slips|does not exist|schema cache/i.test(r.error.message || "")) throw new Error("ให้รันไฟล์ sb-wfslips-01.sql ใน Supabase ก่อน");
+      must(r);
+    },
     async saveBillSlips(fid, month, key, slips) {
       const r = await sb.from("bill_checks").update({ slips }).eq("family_id", fid).eq("cycle_month", month).eq("item_key", key).select("item_key");
       if (r.error && /slips/.test(r.error.message || "")) throw new Error("ให้รันไฟล์ supabase-sb-dueslips.sql ใน Supabase ก่อน");
@@ -398,7 +406,7 @@ function makeSupabaseApi() {
 }
 
 function makeDemoApi() {
-  const db = { users: [], families: [], members: [], txs: [], days: [], settings: [], bills: [], actual: [], debts: [], budgets: [], pspends: [], recurring: [], goals: [], contribs: [], catbud: [], accounts: [], moves: [], paccts: [], pmoves: [], bpays: [], cdays: [], cspends: [], dues: [], checks: [], docs: [], bizJobs: [], bizItems: [], txCats: [], cycles: [], liabs: [], lmoves: [], files: {} };
+  const db = { users: [], families: [], members: [], txs: [], days: [], settings: [], bills: [], actual: [], debts: [], budgets: [], pspends: [], recurring: [], goals: [], contribs: [], catbud: [], accounts: [], moves: [], paccts: [], pmoves: [], bpays: [], cdays: [], cspends: [], dues: [], checks: [], docs: [], bizJobs: [], bizItems: [], txCats: [], cycles: [], liabs: [], lmoves: [], wslips: [], files: {} };
   let session = null;
   const uid = () => Math.random().toString(36).slice(2, 10);
   const wait = () => new Promise(r => setTimeout(r, 100));
@@ -509,7 +517,7 @@ function makeDemoApi() {
         paccts: famRows(db.paccts, fid).filter(a => a.member_id === me?.id || a.shared), pmoves: famRows(db.pmoves, fid).filter(m => { const a = db.paccts.find(x => x.id === m.account_id); return a && (a.member_id === me?.id || a.shared); }),
         bpays: famRows(db.bpays, fid), cdays: famRows(db.cdays, fid), cspends: famRows(db.cspends, fid), dues: famRows(db.dues, fid), checks: famRows(db.checks, fid), docs: famRows(db.docs, fid), bizJobs: famRows(db.bizJobs, fid), bizItems: famRows(db.bizItems, fid), txCats: famRows(db.txCats, fid), cycles: famRows(db.cycles, fid),
         liabs: famRows(db.liabs, fid).filter(l => !l.private || l.created_by === session.id || db.members.find(m => m.id === l.member_id)?.user_id === session.id),
-        lmoves: famRows(db.lmoves, fid).filter(m => { const l = db.liabs.find(x => x.id === m.liability_id); return l && (!l.private || l.created_by === session.id || db.members.find(x => x.id === l.member_id)?.user_id === session.id); }), missing: [] }; },
+        lmoves: famRows(db.lmoves, fid).filter(m => { const l = db.liabs.find(x => x.id === m.liability_id); return l && (!l.private || l.created_by === session.id || db.members.find(x => x.id === l.member_id)?.user_id === session.id); }), wslips: famRows(db.wslips, fid), missing: [] }; },
     async uploadFile(path, blob) { db.files[path] = await blobUrl(blob); if (blob.thumb && thumbPathOf(path)) db.files[thumbPathOf(path)] = await blobUrl(blob.thumb); return path; },
     async removeFiles(paths) { withThumbs(paths).forEach(p => delete db.files[p]); },
     async saveDoc(row) { if (row.id) { const d = db.docs.find(x => x.id === row.id); Object.assign(d, row, { updated_at: new Date().toISOString() }); return d; }
@@ -518,6 +526,7 @@ function makeDemoApi() {
     async saveDues(row) { return upsert(db.dues, row, ["family_id", "effective_month"]); },
     async checkBill(row) { db.checks = db.checks.filter(r => !(r.family_id === row.family_id && r.cycle_month === row.cycle_month && r.item_key === row.item_key)); db.checks.push({ ...row, paid_by: session.id, paid_at: new Date().toISOString() }); },
     async uncheckBill(fid, month, key) { db.checks = db.checks.filter(r => !(r.family_id === fid && r.cycle_month === month && r.item_key === key)); },
+    async saveWfSlips(fid, month, key, name, slips) { db.wslips = db.wslips.filter(r => !(r.family_id === fid && r.cycle_month === month && r.item_key === key)); if (slips.length) db.wslips.push({ id: uid(), family_id: fid, cycle_month: month, item_key: key, item_name: name, slips }); },
     async saveBillSlips(fid, month, key, slips) { const r = db.checks.find(r => r.family_id === fid && r.cycle_month === month && r.item_key === key); if (!r) throw new Error("ไม่พบรายการ"); r.slips = slips; },
     async setBillPays(fid, month, rows) { db.bpays = db.bpays.filter(r => !(r.family_id === fid && r.cycle_month === month)); rows.forEach(r => db.bpays.push({ ...r, id: uid(), created_at: new Date().toISOString() })); },
     async saveChildDay(row) { return upsert(db.cdays, { ...row, created_at: new Date().toISOString() }, ["member_id", "day_date"]); },
@@ -1072,7 +1081,7 @@ async function reload(pre) {
     state.data = d;
   }
   catch (err) { toast(friendlyError(err)); }
-  const miss = (state.data.missing || []).filter(x => x !== "due_lists" && x !== "bill_checks" && x !== "member_docs" && !/^sb_(biz|tx_cats)/.test(x));
+  const miss = (state.data.missing || []).filter(x => x !== "due_lists" && x !== "bill_checks" && x !== "member_docs" && x !== "sb_bill_slips" && !/^sb_(biz|tx_cats)/.test(x));
   state.docsMissing = (state.data.missing || []).includes("member_docs");
   state.duesMissing = (state.data.missing || []).includes("due_lists");
   $("schemaNote").classList.toggle("hidden", !miss.length);
@@ -1763,7 +1772,7 @@ function openMoney(o = {}) {
     $("mnTitle").textContent = `${g?.emoji || "🎯"} ${g?.name || "เป้าหมาย"}`; $("mnHint").textContent = `ออมแล้ว ${bahtR(goalSaved(g))} จาก ${bahtR(g?.target || 0)} · แนะนำให้ผูกเป้าหมายกับบัญชีเงินเก็บ`; }
   else $("mnTitle").textContent = o.title || "ฝาก / ถอน";
   $("mnAmount").value = o.amount || ""; $("mnNote").value = o.note || ""; $("mnDate").value = o.date || ymd(today0()); $("mnErr").textContent = "";
-  $("mnSlip").value = ""; $("mnSlipLbl").textContent = "📷 แนบสลิป (ถ้ามี)";
+  $("mnSlip").value = ""; $("mnSlipLbl").textContent = "📷 แนบสลิป (ถ้ามี)"; $("mnSlipPv").innerHTML = ""; $("mnSlipPv").classList.add("hidden");
   paintMoney(); openSheet("sheetMoney"); setTimeout(() => $("mnAmount").focus(), 60);
 }
 function paintMoney() {
@@ -1781,7 +1790,13 @@ document.querySelectorAll("[data-mn-kind]").forEach(b => b.onclick = () => { mnM
 $("mnAcct").addEventListener("change", paintMoney);
 $("mnDate").addEventListener("change", () => mnMode && !mnMode.goal && paintMoney());
 $("mnAcctPick").addEventListener("click", (e) => { const b = e.target.closest("[data-mn-pick]"); if (b) { $("mnAcct").value = b.dataset.mnPick; paintMoney(); } });
-$("mnSlip").addEventListener("change", () => { $("mnSlipLbl").textContent = $("mnSlip").files[0] ? "📷 แนบแล้ว ✓ (แตะเพื่อเปลี่ยน)" : "📷 แนบสลิป (ถ้ามี)"; });
+$("mnSlip").addEventListener("change", () => {
+  const f = $("mnSlip").files[0];
+  $("mnSlipLbl").textContent = f ? "📷 แนบแล้ว ✓ (แตะเพื่อเปลี่ยน)" : "📷 แนบสลิป (ถ้ามี)";
+  const pv = $("mnSlipPv"); if (pv._u) { URL.revokeObjectURL(pv._u); pv._u = null; }
+  if (f && /^image\//.test(f.type || "image/")) { pv._u = URL.createObjectURL(f); pv.innerHTML = `<img src="${pv._u}" alt="สลิปที่เลือก">`; pv.classList.remove("hidden"); }
+  else { pv.innerHTML = ""; pv.classList.add("hidden"); }
+});
 document.querySelectorAll("[data-mn-dir]").forEach(b => b.onclick = () => { mnMode.dir = b.dataset.mnDir; document.querySelectorAll("[data-mn-dir]").forEach(x => x.setAttribute("aria-pressed", x === b)); });
 $("formMoney").onsubmit = async (e) => {
   e.preventDefault();
@@ -1797,14 +1812,14 @@ $("formMoney").onsubmit = async (e) => {
         // ฝากเงินคงเหลือ: ลงเป็นรายรับหมวด "เงินฝากจากเงินเหลือ" ในหน้ารับ–จ่ายเสมอ
         // ถ้าเลือกบัญชีเงินเก็บ → โอนจากบัญชีรายรับรายจ่ายเข้าบัญชีนั้นต่อ (ยอดไม่นับซ้ำ)
         const dn = depositNote(mnMode.depositM);
-        await api.addTx({ family_id: state.family.id, member_id: state.me.id, type: "income", scope: "shared", amount, category: SAVE_CAT, note: dn, tx_date: $("mnDate").value });
+        await api.addTx({ family_id: state.family.id, member_id: state.me.id, type: "income", scope: "shared", amount, category: SAVE_CAT, note: dn, tx_date: $("mnDate").value, ...(slip_path ? { slip_path } : {}) });
         try { await removeBillTxs(mnMode.depositM); await postBillTxs(mnMode.depositM, $("mnDate").value); } catch (er) { console.warn(er); toast("ฝากแล้ว แต่ลงรายจ่ายหลักในหน้ารับ–จ่ายไม่สำเร็จ"); }
         if (id !== MAIN) await api.addMoves([
           { family_id: state.family.id, account_id: null, kind: "withdraw", amount, note: dn, move_date: $("mnDate").value, slip_path: null, debt_id: null },
           { family_id: state.family.id, account_id: id, kind: "deposit", amount, note: dn, move_date: $("mnDate").value, slip_path, debt_id: null }]);
       }
       else if (mnMode.personal) await api.addPMove({ family_id: state.family.id, account_id: id, kind: mnMode.kind, amount, note, move_date: $("mnDate").value, slip_path });
-      else if (id === MAIN && mnMode.kind === "deposit") await api.addTx({ family_id: state.family.id, member_id: state.me.id, type: "income", scope: "shared", amount, category: SAVE_CAT, note: note || "ฝากเงิน", tx_date: $("mnDate").value });
+      else if (id === MAIN && mnMode.kind === "deposit") await api.addTx({ family_id: state.family.id, member_id: state.me.id, type: "income", scope: "shared", amount, category: SAVE_CAT, note: note || "ฝากเงิน", tx_date: $("mnDate").value, ...(slip_path ? { slip_path } : {}) });
       else await api.addMoves([{ family_id: state.family.id, account_id: id === MAIN ? null : id, kind: mnMode.kind, amount, note, move_date: $("mnDate").value, slip_path, debt_id: null }]);
       // ฝากเงินคงเหลือ: บันทึกรายจ่ายหลัก + รายการหักในสลิปของรอบนี้ไว้ดูด้วย
       if (mnMode.depositM && mnMode.kind === "deposit") { try { await saveBillPays(mnMode.depositM, true); } catch (er) { console.warn(er); toast("ฝากแล้ว แต่บันทึกรายจ่ายหลักไม่สำเร็จ (ให้รัน schema_phase11.sql)"); } }
@@ -2444,7 +2459,8 @@ async function postBillTxs(M, date) {
   const rows = billTxRows(M); if (!rows.length) return 0;
   const fid = state.family.id, me = state.me.id, tot = round2(rows.reduce((a, x) => a + x.amount, 0));
   await api.addTx({ family_id: fid, member_id: me, type: "income", scope: "shared", amount: tot, category: BILL_CAT, note: billNote(M), tx_date: date });
-  for (const x of rows) await api.addTx({ family_id: fid, member_id: x.who || me, type: "expense", scope: x.who ? "personal" : "shared", amount: x.amount, category: x.cat, note: (x.name + billTag(M)).slice(0, 200), tx_date: date });
+  for (const x of rows) { const sl = wfSlipsOf(ymd(M), x).find(f => docIsImg(f));   // สลิปที่แนบไว้ในจ่ายตามลำดับ → ติดไปกับรายจ่ายในหน้ารับ–จ่าย
+    await api.addTx({ family_id: fid, member_id: x.who || me, type: "expense", scope: x.who ? "personal" : "shared", amount: x.amount, category: x.cat, note: (x.name + billTag(M)).slice(0, 200), tx_date: date, ...(sl ? { slip_path: sl.path } : {}) }); }
   return rows.length;
 }
 async function removeBillTxs(M) { for (const t of billTxsOf(M)) await api.deleteTx(t.id); }
@@ -2458,9 +2474,9 @@ function depositHTML(M, left) {
     <small class="muted" style="font-size:12.5px">ดูได้ในหน้าภาพรวม → จ่ายประจำ (รายจ่ายหลักลงในหน้ารับ–จ่ายตอนฝากเงินคงเหลือแล้ว)</small>`;
   if (done) { const tx = state.data.txs.find(t => t.category === SAVE_CAT && t.note === note), mv = (state.data.moves || []).find(m => m.kind === "deposit" && m.note === note && !m.debt_id);
     const where = mv ? acctName(mv.account_id) : "บัญชีรายรับรายจ่าย", when = tx ? `นับเป็นรายรับ ${monthLabel(parseYmd(tx.tx_date))}` : "ยังไม่ขึ้นในหน้ารับ–จ่าย (ฝากด้วยรุ่นเก่า)";
-    const bt = billTxsOf(M).filter(t => t.type === "expense");
+    const bt = billTxsOf(M).filter(t => t.type === "expense"), dslip = tx?.slip_path || (state.data.moves || []).find(m => m.kind === "deposit" && m.note === note && m.slip_path)?.slip_path;
     return `<div class="deposit"><div class="dep-done"><div><b>🏦 ฝากเงินเหลือจากเงินเดือน ${baht(done)} ✓</b><small>เข้า ${esc(where)} · ${when}${bt.length ? ` · รายจ่ายหลัก ${bt.length} รายการ ${baht(bt.reduce((a, t) => a + +t.amount, 0))} อยู่ในหน้ารับ–จ่าย` : ""}</small></div>
-      <button class="btn btn-ghost btn-sm" type="button" data-deposit-undo="${ymd(M)}">ยกเลิก / ฝากใหม่</button></div>${bpLine}</div>`; }
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${dslip ? `<button class="btn btn-soft btn-sm" type="button" data-dep-slip="${esc(dslip)}">🧾 ดูสลิป</button>` : ""}<button class="btn btn-ghost btn-sm" type="button" data-deposit-undo="${ymd(M)}">ยกเลิก / ฝากใหม่</button></div></div>${bpLine}</div>`; }
   if (M > monthStart(today0())) return `<div class="deposit"><button class="btn btn-soft" type="button" disabled>ฝากเงินเหลือได้เมื่อถึงรอบนี้</button></div>`;
   return `<div class="deposit"><button class="btn btn-primary" type="button" data-deposit="${round2(left)}">🏦 ฝากเงินคงเหลือ ${baht(round2(left))}</button>
     <small class="muted" style="font-size:12.5px">เลือกบัญชีที่จะฝากได้ · รายจ่ายหลัก ${billTxRows(M).length} รายการจะลงในหน้ารับ–จ่ายด้วย (ของใคร / หมวด ตามที่ตั้งไว้) · ยกเลิกแล้วหายทั้งชุด</small></div>`;
@@ -2471,6 +2487,7 @@ document.addEventListener("click", (e) => {
   // เงินเดือนออกสิ้นเดือน → เงินเหลือคือเงินใช้ของเดือนถัดไป จึงลงเป็นรายรับวันที่ 1 ของเดือนหน้า (แก้วันที่ได้)
   openMoney({ kind: "deposit", amount: round2(b.dataset.deposit), note: depositNote(M), date: ymd(addMonths(M, 1)), title: `ฝากเงินคงเหลือ รอบ ${monthLabel(M)}`, depositM: M });
 });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-dep-slip]"); if (b) openSlipPath(b.dataset.depSlip, "สลิปฝากเงินคงเหลือ"); });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-deposit-undo]"); if (!b) return;
   const M = parseYmd(b.dataset.depositUndo), note = depositNote(M);
@@ -2510,7 +2527,7 @@ function renderWaterfall(M, income) {
     html += `<div class="wf-row ${cls}"><div class="wf-n num">${i + 1}</div><div>
       <div class="wf-top"><b>${esc(x.name)}</b><span class="num">${baht(amt)}</span></div>
       <div class="track"><i style="width:${(covered / amt * 100).toFixed(1)}%;background:${col}"></i></div>
-      <div class="wf-sub">${tag}<span class="num">เหลือหลังจ่าย <b style="color:${run < 0 ? "var(--expense)" : "var(--ink)"}">${run < 0 ? "−" : ""}${baht(Math.abs(run))}</b></span></div></div></div>`;
+      <div class="wf-sub">${tag}${(() => { const n = wfSlipsOf(mStr, x).length; return `<button type="button" class="due-slip${n ? " has" : ""}" data-wf-slip="${esc(wfKey(x))}" data-due-name="${esc(x.name)}" data-due-amt="${amt}" data-due-month="${mStr}" aria-label="สลิปของ ${esc(x.name)}">${n ? `🧾 ${n}` : "📎 สลิป"}</button>`; })()}<span class="num" style="margin-left:auto">เหลือหลังจ่าย <b style="color:${run < 0 ? "var(--expense)" : "var(--ink)"}">${run < 0 ? "−" : ""}${baht(Math.abs(run))}</b></span></div></div></div>`;
     if (covered > 0) meter += `<i style="width:${(covered / scale * 100).toFixed(2)}%;background:${col}" title="${esc(x.name)}"></i>`;
   });
   if (left > 0) meter += `<i style="width:${(left / scale * 100).toFixed(2)}%;background:repeating-linear-gradient(45deg,#E8A500 0 5px,#FFD45C 5px 10px)" title="คงเหลือ"></i>`;
@@ -3208,7 +3225,7 @@ $("formTx").onsubmit = async (e) => {
       await api.addTx({ family_id: state.family.id, ...body, ...slipPatch, recurring_id: rec.id, recurring_month: ymd(monthStart(d)) });
     } else await api.addTx({ family_id: state.family.id, ...body, ...slipPatch });
     newSlip = null;
-    if (sl.old) { try { await api.removeFiles([sl.old]); } catch (x) { console.warn(x); } }
+    if (sl.old && !(state.data.wslips || []).some(r => (r.slips || []).some(f => f.path === sl.old))) { try { await api.removeFiles([sl.old]); } catch (x) { console.warn(x); } }   // สลิปที่ใช้ร่วมกับจ่ายตามลำดับ ไม่ลบไฟล์
     closeSheet("sheetTx"); toast("บันทึกแล้ว");
     const d = parseYmd($("txDate").value), r = periodRange(effPeriod());
     if (effPeriod() !== "all" && (d < r.start || d > r.end)) state.anchor = d;
@@ -3471,7 +3488,7 @@ function renderDue(M) {
   $("dueList").innerHTML = items.map(it => `<div class="due-row${it.check ? " due-paid" : ""}">
       <button type="button" class="due-tick" data-due-tick="${esc(it.key)}" data-due-name="${esc(it.name)}" data-due-amt="${it.amount}" aria-pressed="${!!it.check}" aria-label="${it.check ? "ยกเลิกติ๊กจ่ายแล้ว" : "ติ๊กว่าจ่ายแล้ว"}: ${esc(it.name)}">${it.check ? "✓" : ""}</button>
       <div class="due-main"><b>${esc(it.name)}</b><small>${it.due ? `ครบกำหนด ${it.due.getDate()} ${it.due.toLocaleDateString("th-TH", { month: "short" })}` : "ไม่ได้กำหนดวันจ่าย"}${it.check ? " · " + whoPaid(it.check) : ""}</small></div>
-      <div class="due-right"><span class="num">${baht(it.amount)}</span>${dueStatus(it)}${dueSlipBtn(it)}</div></div>`).join("");
+      <div class="due-right"><span class="num">${baht(it.amount)}</span>${dueStatus(it)}</div></div>`).join("");
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-due-tick]"); if (!b) return;
@@ -3489,21 +3506,30 @@ document.addEventListener("click", async (e) => {
 
 /* ---------- สลิปของรายการที่ต้องจ่าย (เก็บแยกแต่ละเดือน) ---------- */
 function dueCheckOf(mStr, key) { return (state.data.checks || []).find(c => String(c.cycle_month).slice(0, 10) === mStr && c.item_key === key) || null; }
-function dueSlipsOf(mStr, key) { const c = dueCheckOf(mStr, key); return Array.isArray(c?.slips) ? c.slips : []; }
+function dueSlipsOf(mStr, key) {
+  if (DS.mode === "wf") { const r = (state.data.wslips || []).find(x => String(x.cycle_month).slice(0, 10) === mStr && x.item_key === key); return Array.isArray(r?.slips) ? r.slips : []; }
+  const c = dueCheckOf(mStr, key); return Array.isArray(c?.slips) ? c.slips : [];
+}
+const wfKey = (x) => String(x.name || "").trim().toLowerCase().slice(0, 80) || "x";
+const wfSlipsOf = (mStr, x) => { const r = (state.data.wslips || []).find(y => String(y.cycle_month).slice(0, 10) === mStr && y.item_key === wfKey(x)); return Array.isArray(r?.slips) ? r.slips : []; };
 function dueSlipBtn(it) {
   const n = Array.isArray(it.check?.slips) ? it.check.slips.length : 0;
   return `<button type="button" class="due-slip${n ? " has" : ""}" data-due-slip="${esc(it.key)}" data-due-name="${esc(it.name)}" data-due-amt="${it.amount}" aria-label="สลิปของ ${esc(it.name)}">${n ? `🧾 สลิป ${n}` : "📎 แนบสลิป"}</button>`;
 }
-const DS = { key: "", name: "", amt: 0, month: "", busy: false };
+const DS = { key: "", name: "", amt: 0, month: "", busy: false, mode: "due" };
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-due-slip]"); if (!b) return;
-  DS.key = b.dataset.dueSlip; DS.name = b.dataset.dueName; DS.amt = round2(b.dataset.dueAmt); DS.month = ymd(monthStart(state.anchor));
+  const b = e.target.closest("[data-due-slip], [data-wf-slip]"); if (!b) return;
+  DS.mode = b.dataset.wfSlip !== undefined ? "wf" : "due";
+  DS.key = DS.mode === "wf" ? b.dataset.wfSlip : b.dataset.dueSlip; DS.name = b.dataset.dueName; DS.amt = round2(b.dataset.dueAmt);
+  DS.month = b.dataset.dueMonth || ymd(monthStart(state.anchor));
   paintDueSlips(); openSheet("sheetDueSlip");
 });
 function paintDueSlips() {
-  const c = dueCheckOf(DS.month, DS.key), fs = Array.isArray(c?.slips) ? c.slips : [];
+  const c = DS.mode === "wf" ? null : dueCheckOf(DS.month, DS.key), fs = dueSlipsOf(DS.month, DS.key);
   $("dsTitle").textContent = `สลิป · ${DS.name}`;
-  $("dsMeta").innerHTML = `${monthLabel(parseYmd(DS.month))} · <span class="num">${baht(DS.amt)}</span>` + (c ? ` · <span style="color:var(--income)">จ่ายแล้ว ✓</span>` : ` · <span style="color:var(--expense)">ยังไม่ติ๊กจ่าย</span>`)
+  $("dsMeta").innerHTML = DS.mode === "wf"
+    ? `รายจ่ายหลัก ${monthLabel(parseYmd(DS.month))} · <span class="num">${baht(DS.amt)}</span><br><small>แนบสลิปของรายการนี้ไว้ก่อนฝากเงินคงเหลือได้ · ใส่หรือไม่ใส่ก็ได้ · เก็บแยกเป็นเดือน</small>`
+    : `${monthLabel(parseYmd(DS.month))} · <span class="num">${baht(DS.amt)}</span>` + (c ? ` · <span style="color:var(--income)">จ่ายแล้ว ✓</span>` : ` · <span style="color:var(--expense)">ยังไม่ติ๊กจ่าย</span>`)
     + `<br><small>สลิปเก็บแยกเป็นเดือน ๆ จะใส่หรือไม่ใส่ก็ได้${c ? "" : " · แนบสลิปแล้วระบบจะติ๊กว่าจ่ายแล้วให้"}</small>`;
   const box = $("dsFiles");
   box.innerHTML = fs.length ? fs.map((f, i) => `<div class="ds-item">${docIsImg(f)
@@ -3528,7 +3554,7 @@ $("dsInput").onchange = async () => {
   DS.busy = true; const btn = $("dsAdd"); btn.disabled = true; btn.textContent = "กำลังอัปโหลด…";
   const uploaded = [];
   try {
-    if (!dueCheckOf(DS.month, DS.key)) { // ยังไม่ติ๊ก → ติ๊กว่าจ่ายแล้วให้ก่อน
+    if (DS.mode === "due" && !dueCheckOf(DS.month, DS.key)) { // ยังไม่ติ๊ก → ติ๊กว่าจ่ายแล้วให้ก่อน
       await api.checkBill({ family_id: fid, cycle_month: DS.month, item_key: DS.key, item_name: String(DS.name).slice(0, 60), amount: DS.amt });
     }
     const safe = String(DS.key).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "x";
@@ -3536,12 +3562,13 @@ $("dsInput").onchange = async () => {
       let blob = f, type = f.type || "application/octet-stream", name = f.name || "slip";
       if (/^image\//.test(type)) { try { blob = await slipBlob(f); type = "image/jpeg"; name = name.replace(/\.[^.]+$/, "") + ".jpg"; } catch (x) { blob = f; } }
       const ext = type === "image/jpeg" ? "jpg" : (name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
-      const path = `${fid}/${mid}/due-${DS.month}-${safe}-${Date.now()}${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const path = `${fid}/${mid}/${DS.mode === "wf" ? "wf" : "due"}-${DS.month}-${safe}-${Date.now()}${Math.random().toString(36).slice(2, 6)}.${ext}`;
       await api.uploadFile(path, blob, type);
       uploaded.push({ path, name: name.slice(0, 80), mime: type, size: blob.size || 0 });
     }
     cur = dueSlipsOf(DS.month, DS.key);
-    await api.saveBillSlips(fid, DS.month, DS.key, [...cur, ...uploaded]);
+    if (DS.mode === "wf") await api.saveWfSlips(fid, DS.month, DS.key, DS.name, [...cur, ...uploaded]);
+    else await api.saveBillSlips(fid, DS.month, DS.key, [...cur, ...uploaded]);
     toast(`แนบสลิปแล้ว ${uploaded.length} ไฟล์`);
     await reload(); paintDueSlips();
   } catch (err) {
@@ -3558,7 +3585,8 @@ $("dsFiles").addEventListener("click", async (e) => {
   if (!confirm("ลบสลิปนี้? กู้คืนไม่ได้")) return;
   DS.busy = true; b.disabled = true;
   try {
-    await api.saveBillSlips(state.family.id, DS.month, DS.key, fs.filter(x => x.path !== f.path));
+    if (DS.mode === "wf") await api.saveWfSlips(state.family.id, DS.month, DS.key, DS.name, fs.filter(x => x.path !== f.path));
+    else await api.saveBillSlips(state.family.id, DS.month, DS.key, fs.filter(x => x.path !== f.path));
     try { await api.removeFiles([f.path]); } catch (x) { console.warn(x); }
     toast("ลบสลิปแล้ว"); await reload(); paintDueSlips();
   } catch (err) { $("dsErr").textContent = friendlyError(err); b.disabled = false; }
@@ -3826,7 +3854,8 @@ function renderCarry() {
   // เทียบกับช่วงก่อน ตามปุ่มด้านบน: เดือน = เทียบเดือนที่แล้ว · ปี = เทียบปีที่แล้ว · ทั้งหมด = กราฟ 12 เดือนย้อนหลัง
   // (ไม่นับเงินย้ายไปเก็บ / เงินเดือนส่วนจ่ายรายจ่ายหลัก เป็นรายรับซ้ำ)
   const t0 = today0(), a = state.anchor, per = state.period;
-  const sum = (s0, e0) => { const inc = incomeOnly(s0, e0), out = expenseOnly(s0, e0); return { inc, out, bal: inc - out }; };
+  // ใช้ตัวเลขชุดเดียวกับการ์ดด้านบน (เงินเดือนตามรอบ + รายการจากปุ่ม +) จะได้ไม่ขัดกัน
+  const sum = (s0, e0) => { const r = summarize(parseYmd(s0), parseYmd(e0), false); return { inc: r.income, out: r.expense, bal: r.income - r.expense }; };
   const box = $("carryBox"), wrap = $("carryChartWrap");
 
   if (per === "all") {
@@ -3870,7 +3899,7 @@ function renderCarry() {
     labC = monthLabel(T); labP = monthLabel(P); shortC = monthShort(T); shortP = monthShort(P); unit = "เดือนที่แล้ว";
     if (+T === +monthStart(t0)) {   // เดือนนี้ยังไม่จบ: เทียบช่วงวันเดียวกันของเดือนที่แล้ว
       const dd = t0.getDate(), pe = ymd(new Date(P.getFullYear(), P.getMonth(), Math.min(dd, new Date(P.getFullYear(), P.getMonth() + 1, 0).getDate())));
-      const pOut = expenseOnly(ymd(P), pe), d = cur.out - pOut;
+      const pOut = sum(ymd(P), pe).out, d = cur.out - pOut;
       same = `<div class="mc-note">📅 ช่วงเดียวกัน (วันที่ 1–${dd}) ${esc(shortP)} จ่ายไป <b class="num">${bahtR(pOut)}</b> · เดือนนี้จ่าย <b class="num">${bahtR(cur.out)}</b>
         ${Math.round(d) === 0 ? "เท่ากัน" : `<b style="color:${d > 0 ? "var(--expense)" : "var(--income)"}">${d > 0 ? "มากกว่า" : "น้อยกว่า"} ${bahtR(Math.abs(d))}</b>`}</div>`;
     }
@@ -3880,7 +3909,7 @@ function renderCarry() {
   const rows = [
     { k: "inc", name: "รายรับ", color: "var(--income)", goodUp: true },
     { k: "out", name: "รายจ่าย", color: "var(--expense)", goodUp: false },
-    { k: "bal", name: "คงเหลือ (รายรับ − รายจ่าย)", color: "var(--brand)", goodUp: true },
+    { k: "bal", name: "เงินเหลือ", hint: "รายรับ ลบ รายจ่าย · ติดลบ = ใช้เกินรายรับ", color: "var(--brand)", goodUp: true },
   ];
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(cur[r.k]), Math.abs(prv[r.k])]));
   const bar = (lab, v, color, now) => `<div class="mc-bar${now ? " now" : ""}"><span>${esc(lab)}</span>
@@ -3889,11 +3918,11 @@ function renderCarry() {
   const chg = (r) => {
     const d = cur[r.k] - prv[r.k];
     if (Math.round(d) === 0) return `<span class="mc-chg same">เท่าเดิม</span>`;
-    const good = (d > 0) === r.goodUp, pc = prv[r.k] ? Math.abs(d / prv[r.k] * 100) : null;
+    const good = (d > 0) === r.goodUp, pc = prv[r.k] > 0 && cur[r.k] >= 0 ? Math.abs(d / prv[r.k] * 100) : null;   // % เฉพาะตอนไม่ติดลบ ไม่งั้นอ่านแล้วงง
     return `<span class="mc-chg ${good ? "good" : "bad"}">${d > 0 ? "▲" : "▼"} ${d > 0 ? "มากขึ้น" : "น้อยลง"} ${bahtR(Math.abs(d))}${pc !== null && pc < 1000 ? ` (${Math.round(pc)}%)` : ""}</span>`;
   };
   box.innerHTML = `<div class="mc-legend"><span><i class="prev"></i>${esc(labP)}</span><span><i class="cur"></i>${esc(labC)}</span></div>` +
-    rows.map(r => `<div class="mc-row"><div class="mc-h"><b>${r.name}</b>${chg(r)}</div>
+    rows.map(r => `<div class="mc-row"><div class="mc-h"><b>${r.name}${r.hint ? `<small style="display:block;font-weight:400;font-size:11.5px;color:var(--muted)">${r.hint}</small>` : ""}</b>${chg(r)}</div>
       ${bar(shortP, prv[r.k], "color-mix(in srgb," + r.color + " 40%,var(--surface-2))", false)}
       ${bar(shortC, cur[r.k], r.color, true)}</div>`).join("") + same;
 }
@@ -4322,8 +4351,16 @@ document.querySelectorAll("[data-eye]").forEach(btn => {
 /* ---------- ภาพรวม > ล่าสุด > ดูทั้งหมด: ป๊อปอัพทุกรายการ แยกหมวด ---------- */
 const ALL_TABS = [["all", "ทั้งหมด"], ["income", "🟢 รายรับ"], ["expense", "🔴 รายจ่าย"], ["loan", "🏦 กู้ยืม"], ["adv", "🤝 ออกให้ก่อน"], ["kid", "🎒 เด็ก"]];
 state.allTab = "all"; state.allWho = "all";
+// ช่วงเวลาของป๊อปอัพนี้แยกจากปุ่มด้านนอก (เลือกเองได้: เดือน / ปี / ทั้งหมด)
+state.allPer = "month"; state.allAnchor = null;
+function allRange() {
+  const a = state.allAnchor || state.anchor;
+  if (state.allPer === "month") return { s0: ymd(monthStart(a)), e0: mEnd(monthStart(a)), label: monthLabel(a) };
+  if (state.allPer === "year") return { s0: `${a.getFullYear()}-01-01`, e0: `${a.getFullYear()}-12-31`, label: `ปี ${a.getFullYear() + 543}` };
+  return { s0: "0000-01-01", e0: "9999-12-31", label: "ทุกช่วงเวลา" };
+}
 function allRecords(noNote) {
-  const r = periodRange(state.period), s0 = ymd(r.start), e0 = ymd(r.end);
+  const { s0, e0 } = allRange();
   const inR = (d) => { const x = String(d || "").slice(0, 10); return x >= s0 && x <= e0; };
   const w = state.allWho, q = noNote ? "" : ($("allSearch").value || "").trim().toLowerCase();
   const nOk = (x) => !q || String(x.note || "").toLowerCase().includes(q) || (x.category && String(x.category).toLowerCase().includes(q));
@@ -4394,12 +4431,31 @@ function renderAllSheet() {
     + top.map(x => `<button type="button" data-all-note="${esc(x.n)}" aria-pressed="${x.n.toLowerCase() === q.toLowerCase()}">${x.ic ? x.ic + " " : ""}${esc(x.n)} <small>${x.c}</small></button>`).join("") : "";
   const keys = state.allTab === "all" ? ["income", "expense", "loan", "adv", "kid"] : [state.allTab];
   const html = keys.map(k => allSectionHTML(k, R[k])).join("");
-  if (!html && (q || state.allWho !== "all")) { $("allBody").innerHTML = `<div class="empty">ไม่พบรายการ${q ? ` ที่มีโน้ต “${esc(q)}”` : ""}${state.allWho !== "all" ? ` ของ ${esc(whos.find(x => x[0] === state.allWho)?.[1] || "")}` : ""} ในช่วงนี้</div>`; $("allPeriod").textContent = periodLabel(); return; }
-  if (!html && state.allTab !== "all") { $("allBody").innerHTML = `<div class="empty">ไม่มีรายการ${ALL_TABS.find(t => t[0] === state.allTab)[1].replace(/^\S+\s/, "")}ในช่วงนี้</div>`; $("allPeriod").textContent = periodLabel(); return; }
+  paintAllPer();
+  if (!html && (q || state.allWho !== "all")) { $("allBody").innerHTML = `<div class="empty">ไม่พบรายการ${q ? ` ที่มีโน้ต “${esc(q)}”` : ""}${state.allWho !== "all" ? ` ของ ${esc(whos.find(x => x[0] === state.allWho)?.[1] || "")}` : ""} ในช่วงนี้</div>`; return; }
+  if (!html && state.allTab !== "all") { $("allBody").innerHTML = `<div class="empty">ไม่มีรายการ${ALL_TABS.find(t => t[0] === state.allTab)[1].replace(/^\S+\s/, "")}ในช่วงนี้</div>`; return; }
   $("allBody").innerHTML = html || `<div class="empty">ไม่มีรายการในช่วงนี้</div>`;
-  $("allPeriod").textContent = periodLabel();
 }
-function openAllSheet() { state.allTab = "all"; state.allWho = "all"; $("allSearch").value = ""; renderAllSheet(); openSheet("sheetAll"); $("allBody").scrollTop = 0; }
+function paintAllPer() {
+  const R = allRange();
+  $("allPeriod").textContent = R.label;
+  document.querySelectorAll("[data-all-per]").forEach(b => b.setAttribute("aria-pressed", b.dataset.allPer === state.allPer));
+  $("allPerNav").classList.toggle("hidden", state.allPer === "all");
+  $("allPerLabel").textContent = R.label;
+}
+function openAllSheet() {
+  state.allTab = "all"; state.allWho = "all"; $("allSearch").value = "";
+  state.allPer = state.period === "year" || state.period === "all" ? state.period : "month"; state.allAnchor = new Date(state.anchor);   // เริ่มจากช่วงด้านนอก แล้วเปลี่ยนเองได้
+  renderAllSheet(); openSheet("sheetAll"); $("allBody").scrollTop = 0;
+}
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("[data-all-per]");
+  if (p) { state.allPer = p.dataset.allPer; renderAllSheet(); $("allBody").scrollTop = 0; return; }
+  const sh = e.target.closest("[data-all-shift]"); if (!sh) return;
+  const a = state.allAnchor || state.anchor, d = +sh.dataset.allShift;
+  state.allAnchor = state.allPer === "year" ? new Date(a.getFullYear() + d, 0, 1) : addMonths(monthStart(a), d);
+  renderAllSheet(); $("allBody").scrollTop = 0;
+});
 $("btnSeeAll").onclick = openAllSheet;
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-all-tab]"); if (!t) return;
