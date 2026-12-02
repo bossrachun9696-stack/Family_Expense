@@ -1569,19 +1569,44 @@ function renderMemberAll(S) {
         <div class="ma-h out">รายจ่าย</div>${src(outs)}</details></div>`; }).join("")
     + `<p class="muted" style="font-size:12.5px;margin:8px 0 0">ลูก: เงินไปโรงเรียนไม่นับเป็นรายรับ (เป็นเงินของบ้านที่ให้ลูก) · รายจ่ายหลักนับเข้ารอบเดือนของมัน</p>`;
 }
+let catS = null;   // ชุดข้อมูลล่าสุดของการ์ด "จ่ายไปกับอะไร" (ใช้ในหน้าดูทั้งหมด)
+const catColor = (c, i) => c === "รายจ่ายหลัก" ? "var(--bill)" : CAT_COLORS[i % CAT_COLORS.length];
+const catEntries = (S) => Object.entries(S.cats).sort((a, b) => b[1] - a[1]);
 function renderCategories(S) {
-  const entries = Object.entries(S.cats);
-  entries.sort((a, b) => b[1] - a[1]);
+  catS = S;
+  const entries = catEntries(S);
   if (!entries.length) { $("catBox").innerHTML = `<div class="empty">ยังไม่มีรายจ่ายในช่วงนี้</div>`; $("txtTopCat").textContent = ""; return; }
   const sum = entries.reduce((a, e) => a + e[1], 0); let acc = 0;
-  const color = (c, i) => c === "รายจ่ายหลัก" ? "var(--bill)" : CAT_COLORS[i % CAT_COLORS.length];
-  const stops = entries.map(([c, v], i) => { const s = acc; acc += v / sum * 100; return `${color(c, i)} ${s.toFixed(2)}% ${acc.toFixed(2)}%`; }).join(",");
+  const stops = entries.map(([c, v], i) => { const s = acc; acc += v / sum * 100; return `${catColor(c, i)} ${s.toFixed(2)}% ${acc.toFixed(2)}%`; }).join(",");
   $("txtTopCat").textContent = `มากสุด: ${entries[0][0]}`;
-  $("catBox").innerHTML = `<div class="donut-wrap">
+  const row = ([c, v], i) => `<div><i style="background:${catColor(c, i)}"></i><span>${c === "รายจ่ายหลัก" ? "📌" : catIcon("expense", c)} ${esc(c)}</span><b class="num">${bahtR(v)}<small>${(v / sum * 100).toFixed(v / sum < .1 ? 1 : 0)}%</small></b></div>`;
+  $("catBox").innerHTML = `<div class="donut-wrap" role="button" tabindex="0" data-cat-all style="cursor:pointer">
     <div class="donut" style="background:conic-gradient(${stops})" role="img" aria-label="สัดส่วนรายจ่ายตามหมวด"><div class="donut-center"><div>รวม<b class="num">${bahtR(sum)}</b></div></div></div>
-    <div class="legend">${entries.slice(0, 7).map(([c, v], i) => `<div><i style="background:${color(c, i)}"></i><span>${c === "รายจ่ายหลัก" ? "📌" : catIcon("expense", c)} ${esc(c)}</span><b class="num">${Math.round(v / sum * 100)}%</b></div>`).join("")}
-    ${entries.length > 7 ? `<div class="muted" style="font-size:13px">และอีก ${entries.length - 7} หมวด</div>` : ""}</div></div>`;
+    <div class="legend legend-amt">${entries.slice(0, 6).map(row).join("")}</div></div>
+    <button type="button" class="cat-all-btn" data-cat-all>ดูทุกหมวด${entries.length > 6 ? ` (อีก ${entries.length - 6})` : ""} · รายการในแต่ละหมวด ›</button>`;
 }
+// หน้าดูทั้งหมด: ทุกหมวด จำนวนเงิน % จำนวนรายการ แตะหมวดเพื่อดูรายการ
+let catOpen = null;
+function renderCatSheet() {
+  const S = catS; if (!S) return;
+  const entries = catEntries(S), sum = entries.reduce((a, e) => a + e[1], 0);
+  $("catSheetPeriod").textContent = periodLabel();
+  if (!entries.length) { $("catSheetBody").innerHTML = `<div class="empty">ยังไม่มีรายจ่ายในช่วงนี้</div>`; return; }
+  let acc = 0; const stops = entries.map(([c, v], i) => { const s = acc; acc += v / sum * 100; return `${catColor(c, i)} ${s.toFixed(2)}% ${acc.toFixed(2)}%`; }).join(",");
+  const txOf = (c) => S.txs.filter(t => t.type === "expense" && t.category === c).sort((a, b) => b.tx_date.localeCompare(a.tx_date));
+  $("catSheetBody").innerHTML = `<div class="cat-hero"><div class="donut donut-lg" style="background:conic-gradient(${stops})"><div class="donut-center"><div>รวม<b class="num">${bahtR(sum)}</b><small>${entries.length} หมวด</small></div></div></div></div>
+    <div class="cat-list">${entries.map(([c, v], i) => { const list = txOf(c), pc = v / sum * 100, on = catOpen === c;
+      return `<div class="cat-row${on ? " on" : ""}"><button type="button" class="cat-row-h" data-cat-open="${esc(c)}" aria-expanded="${on}">
+          <span class="cat-rank num">${i + 1}</span><span class="cat-ic" style="background:color-mix(in srgb,${catColor(c, i)} 22%,transparent)">${c === "รายจ่ายหลัก" ? "📌" : catIcon("expense", c)}</span>
+          <span class="cat-name"><b>${esc(c)}</b><small>${list.length} รายการ · เฉลี่ย ${bahtR(list.length ? v / list.length : 0)}</small></span>
+          <span class="cat-amt"><b class="num">${bahtR(v)}</b><small class="num">${pc.toFixed(pc < 10 ? 1 : 0)}%</small></span></button>
+        <div class="track"><i style="width:${pc.toFixed(2)}%;background:${catColor(c, i)}"></i></div>
+        ${on ? `<div class="cat-tx">${ledgerHTML(list) || `<div class="muted">ไม่มีรายการ</div>`}</div>` : ""}</div>`; }).join("")}</div>`;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-cat-all]")) { catOpen = null; renderCatSheet(); openSheet("sheetCats"); $("catSheetBody").scrollTop = 0; return; }
+  const o = e.target.closest("[data-cat-open]"); if (o) { catOpen = catOpen === o.dataset.catOpen ? null : o.dataset.catOpen; renderCatSheet(); }
+});
 
 function ledgerHTML(list, groupByDay = true) {
   if (!list.length) return "";
