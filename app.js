@@ -2214,14 +2214,25 @@ const myPAccts = () => (state.data.paccts || []).filter(a => a.member_id === sta
 let openPa = null;
 function paCard(a, mine) {
   const bal = paBalance(a.id), owner = state.members.find(m => m.id === a.member_id);
-  const mv = (state.data.pmoves || []).filter(m => m.account_id === a.id).sort(newest("move_date")).slice(0, 12);
+  // รายการฝาก/ถอนแสดงใต้บัญชีเลย (ล่าสุด 5 รายการ) · แตะ "ดูทั้งหมด" หรือหัวการ์ดเพื่อดูครบ · มียอดคงเหลือหลังแต่ละรายการ
+  const all = (state.data.pmoves || []).filter(m => m.account_id === a.id)
+    .sort((x, y) => String(x.move_date).slice(0, 10).localeCompare(String(y.move_date).slice(0, 10)) || String(x.created_at || "").localeCompare(String(y.created_at || "")));
+  let run = 0; const after = {}; all.forEach(m => { run = round2(run + (m.kind === "deposit" ? +m.amount : -m.amount)); after[m.id] = run; });
+  const rows = all.slice().reverse(), full = openPa === a.id, show = full ? rows.slice(0, 200) : rows.slice(0, 5);
+  let lastDay = "", body = "";
+  for (const m of show) { const d = String(m.move_date).slice(0, 10), dep = m.kind === "deposit";
+    if (d !== lastDay) { lastDay = d; body += `<div class="dmv-day">${esc(dayLabel(d))}</div>`; }
+    body += `<div class="dmv-row"><div class="dmv-ic ${dep ? "ok" : "bad"}" aria-hidden="true">${dep ? "⬇️" : "⬆️"}</div>
+      <div class="dmv-main"><div class="dmv-t">${dep ? "ฝาก" : "ถอน"}</div><div class="dmv-m">${[m.note ? esc(m.note) : "", m.slip_path ? `<a href="#" data-pm-slip="${esc(m.id)}">🧾 สลิป</a>` : ""].filter(Boolean).join(" · ") || "&nbsp;"}</div></div>
+      <div class="dmv-r"><b class="num ${dep ? "ok" : "bad"}">${dep ? "+" : "−"}${baht(m.amount)}</b><small class="num">คงเหลือ ${bahtR(after[m.id])}</small>
+        ${mine ? `<button class="dmv-del" type="button" data-pm-del="${esc(m.id)}" aria-label="ลบรายการ">✕</button>` : ""}</div></div>`; }
+  const more = rows.length > 5 ? `<button class="linkbtn pa-more" type="button" data-pa-open="${esc(a.id)}">${full ? "ย่อ" : `ดูทั้งหมด (${rows.length} รายการ)`}</button>` : "";
   return `<div class="acct"><div class="acct-h" role="button" tabindex="0" data-pa-open="${esc(a.id)}" style="cursor:pointer">
     <div class="goal-e" aria-hidden="true">${esc(a.emoji || "🔒")}</div>
     <div style="flex:1;min-width:0"><b>${esc(a.name)}</b><small>${mine ? (a.shared ? "👀 คนในบ้านดูได้" : "🔒 ส่วนตัว เห็นคนเดียว") : `ของ ${esc(owner?.display_name || "สมาชิก")} · ดูได้อย่างเดียว`}</small></div>
     ${!mine && owner ? avatarHTML(owner) : ""}<div class="acct-bal"><b class="num">${signed(Math.round(bal))}</b></div></div>
     ${mine ? `<div class="goal-actions"><button class="btn btn-primary btn-sm" type="button" data-pa-dep="${esc(a.id)}">ฝาก</button><button class="btn btn-ghost btn-sm" type="button" data-pa-wd="${esc(a.id)}">ถอน</button><button class="btn btn-ghost btn-sm" type="button" data-pa-edit="${esc(a.id)}">แก้ไข</button></div>` : ""}
-    ${openPa === a.id ? `<div class="moves">${mv.length ? mv.map(m => `<div class="mv"><div><b>${m.kind === "deposit" ? "ฝาก" : "ถอน"}</b> ${esc(m.note || "")}<small>${esc(dayLabel(String(m.move_date).slice(0, 10)))}${m.slip_path ? ` · <a href="#" data-pm-slip="${esc(m.id)}">🧾 ดูสลิป</a>` : ""}</small></div>
-      <div style="text-align:right"><b class="num" style="color:${m.kind === "deposit" ? "var(--income)" : "var(--expense)"}">${m.kind === "deposit" ? "+" : "−"}${baht(m.amount)}</b>${mine ? `<br><button class="linkbtn" type="button" style="font-size:12px;padding:0;color:var(--muted)" data-pm-del="${esc(m.id)}">ลบ</button>` : ""}</div></div>`).join("") : `<div class="muted" style="padding:6px 0">ยังไม่มีรายการ</div>`}</div>` : ""}</div>`;
+    <div class="pa-hist"><div class="pa-hist-h">รายการฝาก / ถอน</div>${rows.length ? `<div class="dmv">${body}</div>${more}` : `<div class="muted" style="padding:6px 0;font-size:13px">ยังไม่มีรายการ · กด ฝาก หรือ ถอน แล้วจะขึ้นที่นี่</div>`}</div></div>`;
 }
 function renderPAccts() {
   const list = myPAccts(), tot = list.reduce((a, x) => a + paBalance(x.id), 0);
@@ -4416,8 +4427,7 @@ document.querySelectorAll("[data-eye]").forEach(btn => {
   const pwa = typeof isStandalone === "function" ? isStandalone() : (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
   const anchorTop = () => {
     if (!nav || !pwa) return;
-    nav.classList.add("nav-top");
-    nav.style.setProperty("--navh", nav.offsetHeight + "px");
+    nav.classList.add("nav-top");   // ความสูงคิดจาก CSS (66 + 10 + safe area) ไม่วัดจากหน้าจอ เพราะตอนแถบถูกซ่อนจะวัดได้ 0 แล้วแถบหลุดลงล่างจอ
   };
   anchorTop(); window.addEventListener("resize", anchorTop);
   const pin = () => {
